@@ -23,7 +23,7 @@ class AgentEncoder(nn.Module):
         self.use_ego_history = use_ego_history
         self.hist_steps = hist_steps
         self.state_attn_encoder = state_attn_encoder
-
+        # Neighborhood Attention 1D 序列编码器
         self.history_encoder = NATSequenceEncoder(
             in_chans=history_channel, embed_dim=dim // 4, drop_path_rate=drop_path
         )

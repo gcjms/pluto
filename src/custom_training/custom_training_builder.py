@@ -148,6 +148,12 @@ def build_lightning_module(
     :return: built object.
     """
     # Create the complete Module
+    # 有一个 custom_trainer 节点, 构造一个“自定义的训练器类” -> instantiate
+    # override /custom_trainer: pluto_trainer
+    # custom_trainer_yaml:_target_: src.models.pluto.pluto_trainer.LightningTrainer
+    # pluto_trainer.py 中定义了 LightningTrainer 类
+
+    # 拿着之前算好的 torch_module_wrapper 传给 LightningTrainer 的构造函数，包上了loss和metric
     if "custom_trainer" in cfg:
         model = instantiate(
             cfg.custom_trainer,
@@ -158,6 +164,7 @@ def build_lightning_module(
             warmup_epochs=cfg.warmup_epochs,
         )
     else:
+        # 没有 custom_trainer 节点, 构造一个“标准的训练器类” -> LightningModuleWrapper
         objectives = build_objectives(cfg)
         metrics = build_training_metrics(cfg)
         model = LightningModuleWrapper(
@@ -182,6 +189,7 @@ def build_custom_trainer(cfg: DictConfig) -> pl.Trainer:
     :param cfg: omegaconf dictionary
     :return: built object.
     """
+    # custom_lightning.yaml 中的 trainer 参数
     params = cfg.lightning.trainer.params
 
     # callbacks = build_callbacks(cfg)
@@ -189,6 +197,7 @@ def build_custom_trainer(cfg: DictConfig) -> pl.Trainer:
         ModelCheckpoint(
             dirpath=os.path.join(os.getcwd(), "checkpoints"),
             filename="{epoch}-{val_minFDE:.3f}",
+            # 监控哪个 metric，比如 "val_minFDE" 或 "val_score"
             monitor=cfg.lightning.trainer.checkpoint.monitor,
             mode=cfg.lightning.trainer.checkpoint.mode,
             save_top_k=cfg.lightning.trainer.checkpoint.save_top_k,
@@ -246,15 +255,16 @@ def build_training_engine(cfg: DictConfig, worker: WorkerPool) -> TrainingEngine
 
     trainer = build_custom_trainer(cfg)
 
-    # Create model
+    # Create model 造 “底层网络”
     torch_module_wrapper = build_torch_module_wrapper(cfg.model)
 
     # Build the datamodule
     datamodule = build_lightning_datamodule(cfg, worker, torch_module_wrapper)
 
-    # Build lightning module
+    # Build lightning module 
     model = build_lightning_module(cfg, torch_module_wrapper)
 
+    # 创建一个 TrainingEngine 的实例对象 ，变量名是engine
     engine = TrainingEngine(trainer=trainer, datamodule=datamodule, model=model)
 
     return engine

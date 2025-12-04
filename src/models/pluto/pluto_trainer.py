@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 class LightningTrainer(pl.LightningModule):
+    # LightningTrainer 继承自 pl.LightningModule
     def __init__(
         self,
         model: TorchModuleWrapper,
@@ -99,6 +100,8 @@ class LightningTrainer(pl.LightningModule):
         :return: model's scalar loss
         """
         features, targets, scenarios = batch
+
+        # 调用 LightningTrainer.forward(...)，得到模型的输出
         res = self.forward(features["feature"].data)
 
         losses = self._compute_objectives(res, features["feature"].data)
@@ -109,32 +112,44 @@ class LightningTrainer(pl.LightningModule):
 
     def _compute_objectives(self, res, data) -> Dict[str, torch.Tensor]:
         bs, _, T, _ = res["prediction"].shape
-
+        # 如果 用了 contrastive loss,用 bs 里的 2/3 做回归/分类/预测/碰撞损失；
+        # 有 1/3 留给对比学习用（应该是正负样本那种设计）
         if self.use_contrast_loss:
             train_num = (bs // 3) * 2 if self.training else bs
         else:
             train_num = bs
-
+        # 
         trajectory, probability, prediction = (
+            # trajectory.size: (bs, num_modes(多模态轨迹数), T, feature_dim(x,y,yaw)信息)
             res["trajectory"][:train_num],
+            # probablity.size: (bs, num_modes(多模态轨迹数))
             res["probability"][:train_num],
+            # prediction.size: (bs, num_agents, T, feature_dim(x,y,yaw,vel_x,vel_y,vel_z))
             res["prediction"][:train_num],
         )
         ref_free_trajectory = res.get("ref_free_trajectory", None)
+ 
 
+        # 取出 ground truth 里的 位置、有效掩码、速度 信息
+        # size: (bs, num_agents, T, feature_dim(x,y,yaw))
         targets_pos = data["agent"]["target"][:train_num]
+        
+        # 维度说明：
+        #  [:train_num, :, -T:] . [场景只取到tranin_num(anchor+pos)，全部agent,代表取最后 T 个时间步的数据]. 
+        #  T_total 里包含了 “历史 + 未来” -T意思是取最后T个时间步的数据，也就是未来的
         valid_mask = data["agent"]["valid_mask"][:train_num, :, -T:]
         targets_vel = data["agent"]["velocity"][:train_num, :, -T:]
-
+        # 拼接 位置、航向角的 cos/sin、速度，作为最终的 target
+        # size: (bs, num_agents, T, 6)
         target = torch.cat(
             [
-                targets_pos[..., :2],
+                targets_pos[..., :2],  # 位置 x,y
                 torch.stack(
                     [targets_pos[..., 2].cos(), targets_pos[..., 2].sin()], dim=-1
-                ),
-                targets_vel,
+                ),  # yaw 的 cos,sin
+                targets_vel, # 速度 vx,vy,vel_z
             ],
-            dim=-1,
+            dim=-1, # 最后一个维度拼接
         )
 
         # planning loss
@@ -396,6 +411,10 @@ class LightningTrainer(pl.LightningModule):
         :param features: features batch
         :return: model's predictions
         """
+        # res = self.model.forward(features)
+        # self.model.__call__(features)
+        # model就是TorchModuleWrapper
+        # 
         return self.model(features)
 
     def configure_optimizers(
